@@ -305,15 +305,18 @@ def _fcm_access_token_and_project():
     """OAuth token and project_id for Firebase Cloud Messaging, or (None, None) if unconfigured."""
     global _fcm_creds
     if not HAS_SERVICE_ACCOUNT:
+        print("[fcm] NOT ready: HAS_SERVICE_ACCOUNT is False (set FIREBASE_SERVICE_ACCOUNT or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY)", flush=True)
         return None, None
     with _fcm_lock:
         if _fcm_creds is None:
             info = service_account_info()
             if not info:
+                print("[fcm] NOT ready: service_account_info() returned None", flush=True)
                 return None, None
             try:
                 from google.oauth2 import service_account
-            except ImportError:
+            except ImportError as err:
+                print(f"[fcm] NOT ready: google-auth missing ({err})", flush=True)
                 return None, None
             _fcm_creds = service_account.Credentials.from_service_account_info(
                 info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
@@ -325,15 +328,30 @@ def _fcm_access_token_and_project():
             m = re.match(r"https://([a-z0-9-]+?)(?:-default-rtdb)?\.firebaseio\.com", FIREBASE_DB_URL)
             if m:
                 project_id = m.group(1)
+        if not project_id:
+            print("[fcm] NOT ready: project_id is empty", flush=True)
         return _fcm_creds.token, project_id
+
+
+def fcm_check_ready():
+    """Verify FCM credentials at startup and log readiness."""
+    try:
+        token, project_id = _fcm_access_token_and_project()
+        if token and project_id:
+            print(f"[fcm] READY (project_id={project_id}, topic={FCM_TOPIC})", flush=True)
+        else:
+            print(f"[fcm] NOT ready (token={bool(token)}, project_id={project_id!r})", flush=True)
+    except Exception as err:
+        print(f"[fcm] NOT ready ({type(err).__name__}: {err})", flush=True)
 
 
 def send_fcm_notification(title, body):
     """Send a DATA-ONLY, HIGH priority FCM message to topic 'all' (matches send_notification.py)."""
+    print(f"[fcm] sending title={title!r} body={body!r} topic={FCM_TOPIC!r}", flush=True)
     try:
         token, project_id = _fcm_access_token_and_project()
         if not token or not project_id:
-            print(f"[fcm] skipped: token={bool(token)} project_id={project_id!r}", flush=True)
+            print(f"[fcm] NOT sent: missing token={bool(token)} or project_id={project_id!r}", flush=True)
             return
         payload = {
             "message": {
@@ -357,12 +375,12 @@ def send_fcm_notification(title, body):
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             resp_body = resp.read().decode("utf-8", "replace")
-            print(f"[fcm] sent ({resp.status}): {resp_body}", flush=True)
+            print(f"[fcm] SENT OK ({resp.status}): {resp_body}", flush=True)
     except urllib.error.HTTPError as err:
         err_body = err.read().decode("utf-8", "replace") if err.fp else ""
-        print(f"[fcm] HTTP {err.code} error: {err_body}", flush=True)
+        print(f"[fcm] SEND FAILED HTTP {err.code}: {err_body}", flush=True)
     except Exception as err:
-        print(f"[fcm] notification failed: {err}", flush=True)
+        print(f"[fcm] SEND FAILED ({type(err).__name__}): {err}", flush=True)
 
 
 def rt_request(method, path, body=None, timeout=30, params=None):
@@ -1086,11 +1104,13 @@ async def event_source(user_id, token):
     group = streams.setdefault(user_id, set())
     was_offline = not group
     group.add(stream)
+    print(f"[presence] user={user_id} SSE connected (was_offline={was_offline}, streams={len(group)})", flush=True)
     try:
         if was_offline:
             run("UPDATE users SET last_seen = ? WHERE id = ?", now_ms(), user_id)
             for partner in partners_of(user_id):
                 emit(partner, "presence", {"userId": user_id, "online": True})
+            print(f"[presence] user={user_id} came ONLINE -> triggering FCM", flush=True)
             threading.Thread(target=send_fcm_notification, args=("Suto", "Online"), daemon=True).start()
         yield "retry: 2500\n\n:ok\n\n"
         while True:
@@ -1106,12 +1126,14 @@ async def event_source(user_id, token):
             yield chunk
     finally:
         group.discard(stream)
+        print(f"[presence] user={user_id} SSE disconnected (remaining_streams={len(group)})", flush=True)
         if not group and streams.get(user_id) is group:
             del streams[user_id]
             ts = now_ms()
             run("UPDATE users SET last_seen = ? WHERE id = ?", ts, user_id)
             for partner in partners_of(user_id):
                 emit(partner, "presence", {"userId": user_id, "online": False, "lastSeen": ts})
+            print(f"[presence] user={user_id} went OFFLINE (last_seen={ts})", flush=True)
 
 
 # ---------- chat logic ----------
@@ -1220,6 +1242,7 @@ async def lifespan(_app):
     task = asyncio.create_task(housekeeping())
     flush_task = asyncio.create_task(rt_flusher())
     cors_task = asyncio.create_task(asyncio.to_thread(b2_ensure_cors_sync)) if b2_configured() else None
+    fcm_task = asyncio.create_task(asyncio.to_thread(fcm_check_ready))
     if not turnstile_configured():
         print("WARNING: TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY not set; human gate will return 503.", flush=True)
     print(f"Suto running on http://localhost:{PORT} (data: {FIREBASE_DB_URL}/{RTDB_ROOT})", flush=True)
@@ -1228,6 +1251,7 @@ async def lifespan(_app):
     flush_task.cancel()
     if cors_task:
         cors_task.cancel()
+    fcm_task.cancel()
     rt_collect()  # push the last changes to the RTDB before exiting
     await asyncio.to_thread(rt_writer.stop)
     db.close()
