@@ -2296,6 +2296,8 @@
     <img id="lightboxImg" alt="">
   </div>
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
   <script src="/emoji-data.js" defer></script>
   <script data-file="/app.js">
     'use strict';
@@ -2313,6 +2315,7 @@
     const S = {
       me: null, chats: [], active: null, signup: true, registering: false,
       turnstileSiteKey: '', cfToken: '', cfWidget: null,
+      firebaseDbUrl: 'https://suto-263b8-default-rtdb.firebaseio.com', rtdbRoot: 'suto_rtdb', away: false,
       mediaEnabled: false, maxImageBytes: 20 * 1024 * 1024, maxVideoBytes: 100 * 1024 * 1024, pendingMedia: null,
       rooms: new Map(),          // chatId -> {messages, more, loaded}
       outbox: [],                // unsent messages, survive reloads
@@ -3490,6 +3493,7 @@
       const { chats } = await api('/chats');
       if (n !== chatsRequest || !S.me) return;
       S.chats = chats;
+      syncRtdbWatchers();
       renderList(); renderHeader();
       if (S.active) keepPlace(renderLog);
     }
@@ -3741,13 +3745,145 @@
     }
 
     /* ============================================================
-       6. Realtime
+       6. Realtime (SSE + Firebase RTDB)
        ============================================================ */
+    let rtdb = null, rtdbConnRef = null, rtdbConnFn = null, rtdbSelfRef = null, rtdbSelfPath = '';
+    const rtdbPeerRefs = new Map(); // userId -> { ref, fn }
+
+    function applyPresence(userId, online, lastSeen) {
+      const c = S.chats.find((x) => x.other.id === userId);
+      if (!c || c.blocked) return;
+      const nextOnline = Boolean(online);
+      const changed = c.other.online !== nextOnline || (lastSeen !== undefined && c.other.lastSeen !== lastSeen);
+      if (!changed) return;
+      c.other.online = nextOnline;
+      if (lastSeen !== undefined) c.other.lastSeen = lastSeen;
+      renderList();
+      renderHeader();
+    }
+
+    function ensureRtdb() {
+      if (rtdb) return rtdb;
+      const fb = window.firebase;
+      if (!fb || !fb.database || !S.firebaseDbUrl) return null;
+      try {
+        const appInst = fb.apps?.length ? fb.app() : fb.initializeApp({ databaseURL: S.firebaseDbUrl });
+        rtdb = appInst.database(S.firebaseDbUrl);
+      } catch {
+        try { rtdb = fb.database(); } catch { rtdb = null; }
+      }
+      return rtdb;
+    }
+
+    function writeRtdbPresence(online, state, userId = S.me?.id) {
+      const db = ensureRtdb();
+      if (!db || !userId) return;
+      const ts = window.firebase.database.ServerValue.TIMESTAMP;
+      try {
+        db.ref(`${S.rtdbRoot}/presence/${userId}`).update({
+          online: Boolean(online),
+          state,
+          lastSeen: ts,
+          updatedAt: ts,
+        }).catch(() => { });
+      } catch { }
+    }
+
+    function syncRtdbWatchers() {
+      const db = ensureRtdb();
+      if (!db || !S.me) return;
+      const wanted = new Set(S.chats.filter((c) => !c.blocked).map((c) => c.other.id));
+      for (const [id, entry] of rtdbPeerRefs.entries()) {
+        if (!wanted.has(id)) {
+          try { entry.ref.off('value', entry.fn); } catch { }
+          rtdbPeerRefs.delete(id);
+        }
+      }
+      for (const id of wanted) {
+        if (rtdbPeerRefs.has(id)) continue;
+        const ref = db.ref(`${S.rtdbRoot}/presence/${id}`);
+        const fn = (snap) => {
+          const val = snap.val();
+          if (val && typeof val === 'object') applyPresence(id, Boolean(val.online), val.lastSeen);
+        };
+        ref.on('value', fn, () => { });
+        rtdbPeerRefs.set(id, { ref, fn });
+      }
+    }
+
+    function startRtdbPresence() {
+      const db = ensureRtdb();
+      if (!db || !S.me) return;
+      const myId = S.me.id;
+      const selfPath = `${S.rtdbRoot}/presence/${myId}`;
+      if (!rtdbSelfRef || rtdbSelfPath !== selfPath) {
+        if (rtdbConnRef && rtdbConnFn) {
+          try { rtdbConnRef.off('value', rtdbConnFn); } catch { }
+        }
+        rtdbSelfPath = selfPath;
+        rtdbSelfRef = db.ref(selfPath);
+        rtdbConnRef = db.ref('.info/connected');
+        rtdbConnFn = (snap) => {
+          if (!snap.val() || !S.me || S.me.id !== myId) return;
+          const ts = window.firebase.database.ServerValue.TIMESTAMP;
+          try {
+            rtdbSelfRef.onDisconnect().update({
+              online: false,
+              state: 'offline',
+              lastSeen: ts,
+              updatedAt: ts,
+            }).catch(() => { });
+          } catch { }
+          writeRtdbPresence(!document.hidden, document.hidden ? 'away' : 'active', myId);
+        };
+        rtdbConnRef.on('value', rtdbConnFn, () => { });
+      }
+      syncRtdbWatchers();
+    }
+
+    function stopRtdbPresence(prevUserId) {
+      if (prevUserId) writeRtdbPresence(false, 'offline', prevUserId);
+      if (rtdbConnRef && rtdbConnFn) {
+        try { rtdbConnRef.off('value', rtdbConnFn); } catch { }
+      }
+      if (rtdbSelfRef) {
+        try { rtdbSelfRef.onDisconnect().cancel(); } catch { }
+      }
+      rtdbConnRef = null; rtdbConnFn = null; rtdbSelfRef = null; rtdbSelfPath = '';
+      for (const entry of rtdbPeerRefs.values()) {
+        try { entry.ref.off('value', entry.fn); } catch { }
+      }
+      rtdbPeerRefs.clear();
+    }
+
+    function reportPresence(state, reason) {
+      if (!S.me) return;
+      const online = state === 'active';
+      writeRtdbPresence(online, state, S.me.id);
+      try {
+        fetch('/api/presence', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state, reason }),
+        }).catch(() => { });
+      } catch { }
+    }
+
     function connect() {
       S.es?.close();
       const es = (S.es = new EventSource('/api/events'));
       const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
-      es.onopen = () => { $('net').hidden = true; resync(); };
+      es.onopen = () => {
+        $('net').hidden = true;
+        resync();
+        startRtdbPresence();
+        if (!document.hidden && S.away) {
+          S.away = false;
+          reportPresence('active', 'sse-open');
+        }
+      };
       es.onerror = () => {
         $('net').hidden = false;
         if (es.readyState === EventSource.CLOSED) {
@@ -3778,15 +3914,7 @@
       });
       on('selfread', () => loadChats().catch(() => { }));
       on('chats', () => loadChats().catch(() => { }));
-      on('presence', ({ userId, online, lastSeen }) => {
-        const c = S.chats.find((x) => x.other.id === userId);
-        if (c) {
-          c.other.online = online;
-          if (lastSeen !== undefined) c.other.lastSeen = lastSeen;
-          renderList();
-          renderHeader();
-        }
-      });
+      on('presence', ({ userId, online, lastSeen }) => applyPresence(userId, online, lastSeen));
       setInterval(() => {
         const c = chat();
         if (c && !c.blocked && !c.other.online && c.other.lastSeen) renderHeader();
@@ -3872,14 +4000,19 @@
       history.replaceState(null, '', location.pathname);
       if (wanted && S.chats.some((c) => c.id === wanted)) openChat(wanted);
       else showList();
+      S.away = document.hidden;
       connect();
+      startRtdbPresence();
+      if (!document.hidden) reportPresence('active', 'login');
     }
 
     function signedOut(erase) {
+      const prevUserId = S.me?.id;
+      stopRtdbPresence(prevUserId);
       S.es?.close(); clearTimeout(retryTimer);
       if (erase === true && S.me) store.del('suto.outbox.' + S.me.id);
       store.del('suto.me');
-      Object.assign(S, { me: null, chats: [], active: null, outbox: [], reply: null, open: null, es: null });
+      Object.assign(S, { me: null, chats: [], active: null, outbox: [], reply: null, open: null, es: null, away: false });
       S.rooms.clear(); S.drafts.clear(); rowCache.clear(); renderedChat = null; readSent = {};
       rowsEl.replaceChildren(); $('chatList').replaceChildren(); input.value = '';
       clearPendingMedia();
@@ -4085,9 +4218,48 @@
     }, { passive: true });
     $('jump').onclick = () => { toBottom(); updateJump(); markRead(); };
 
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me) { syncViewport(); resync(); } });
-    addEventListener('online', () => S.me && connect());
-    addEventListener('offline', () => { $('net').hidden = false; });
+    document.addEventListener('visibilitychange', () => {
+      if (!S.me) return;
+      if (document.hidden) {
+        if (!S.away) {
+          S.away = true;
+          reportPresence('away', 'minimize');
+        }
+      } else {
+        syncViewport();
+        resync();
+        if (S.away) {
+          S.away = false;
+          reportPresence('active', 'resume');
+        }
+      }
+    });
+    addEventListener('pagehide', () => {
+      if (S.me && !S.away) {
+        S.away = true;
+        reportPresence('away', 'pagehide');
+      }
+    });
+    addEventListener('pageshow', () => {
+      if (S.me && !document.hidden && S.away) {
+        S.away = false;
+        syncViewport();
+        resync();
+        reportPresence('active', 'pageshow');
+      }
+    });
+    addEventListener('online', () => {
+      if (!S.me) return;
+      connect();
+      if (!document.hidden) {
+        S.away = false;
+        reportPresence('active', 'net-online');
+      }
+    });
+    addEventListener('offline', () => {
+      $('net').hidden = false;
+      if (S.me) writeRtdbPresence(false, 'offline', S.me.id);
+    });
 
     /* ============================================================
        9. Start
@@ -4099,9 +4271,12 @@
         S.signup = c.signup;
         $('authSwitch').hidden = !c.signup;
         S.turnstileSiteKey = c.turnstileSiteKey || '';
+        if (c.firebaseDbUrl) S.firebaseDbUrl = c.firebaseDbUrl;
+        if (c.rtdbRoot) S.rtdbRoot = c.rtdbRoot;
         S.mediaEnabled = Boolean(c.media);
         if (c.maxImageBytes) S.maxImageBytes = c.maxImageBytes;
         if (c.maxVideoBytes) S.maxVideoBytes = c.maxVideoBytes;
+        if (S.me) startRtdbPresence();
         if (app.dataset.view === 'auth') ensureTurnstile();
       }).catch(() => { });
       try { const { user } = await api('/me'); await signedIn(user); }

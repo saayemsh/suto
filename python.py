@@ -1073,7 +1073,42 @@ def start_session(user_id, username, name, request):
 
 
 # ---------- realtime (Server-Sent Events) ----------
-streams = {}  # user id -> set of Stream
+streams = {}        # user id -> set of Stream
+user_presence = {}  # user id -> "active" | "away"
+
+
+def _sync_rtdb_presence(user_id, online, state, ts):
+    rt_writer.put(
+        f"presence/{user_id}",
+        {"online": bool(online), "state": state, "lastSeen": ts, "updatedAt": ts},
+    )
+
+
+def _set_user_presence(user_id, state, reason):
+    ts = now_ms()
+    if state == "active":
+        was_inactive = user_presence.get(user_id) != "active"
+        user_presence[user_id] = "active"
+        run("UPDATE users SET last_seen = ? WHERE id = ?", ts, user_id)
+        for partner in partners_of(user_id):
+            emit(partner, "presence", {"userId": user_id, "online": True})
+        _sync_rtdb_presence(user_id, True, "active", ts)
+        if was_inactive:
+            print(f"[presence] user={user_id} came ONLINE ({reason}) -> triggering FCM", flush=True)
+            threading.Thread(target=send_fcm_notification, args=("Suto", "Online"), daemon=True).start()
+        return was_inactive
+
+    prev = user_presence.get(user_id)
+    if state == "offline":
+        user_presence.pop(user_id, None)
+    else:
+        user_presence[user_id] = "away"
+    run("UPDATE users SET last_seen = ? WHERE id = ?", ts, user_id)
+    for partner in partners_of(user_id):
+        emit(partner, "presence", {"userId": user_id, "online": False, "lastSeen": ts})
+    _sync_rtdb_presence(user_id, False, state, ts)
+    print(f"[presence] user={user_id} went {state.upper()} ({reason}, prev={prev}, last_seen={ts})", flush=True)
+    return False
 
 
 class Stream:
@@ -1107,11 +1142,7 @@ async def event_source(user_id, token):
     print(f"[presence] user={user_id} SSE connected (was_offline={was_offline}, streams={len(group)})", flush=True)
     try:
         if was_offline:
-            run("UPDATE users SET last_seen = ? WHERE id = ?", now_ms(), user_id)
-            for partner in partners_of(user_id):
-                emit(partner, "presence", {"userId": user_id, "online": True})
-            print(f"[presence] user={user_id} came ONLINE -> triggering FCM", flush=True)
-            threading.Thread(target=send_fcm_notification, args=("Suto", "Online"), daemon=True).start()
+            _set_user_presence(user_id, "active", "sse-connect")
         yield "retry: 2500\n\n:ok\n\n"
         while True:
             try:
@@ -1129,11 +1160,7 @@ async def event_source(user_id, token):
         print(f"[presence] user={user_id} SSE disconnected (remaining_streams={len(group)})", flush=True)
         if not group and streams.get(user_id) is group:
             del streams[user_id]
-            ts = now_ms()
-            run("UPDATE users SET last_seen = ? WHERE id = ?", ts, user_id)
-            for partner in partners_of(user_id):
-                emit(partner, "presence", {"userId": user_id, "online": False, "lastSeen": ts})
-            print(f"[presence] user={user_id} went OFFLINE (last_seen={ts})", flush=True)
+            _set_user_presence(user_id, "offline", "sse-disconnect")
 
 
 # ---------- chat logic ----------
@@ -1205,7 +1232,7 @@ def shape_chat(c, me):
             "id": user["id"],
             "username": user["username"],
             "name": user["name"],
-            "online": not blocked and other_id in streams,
+            "online": not blocked and other_id in streams and user_presence.get(other_id, "active") == "active",
             "lastSeen": None if blocked else (user["last_seen"] or None),
         },
         "last": shape_message(last) if last else None,
@@ -1285,6 +1312,8 @@ async def config():
         "media": b2_configured(),
         "maxImageBytes": MAX_IMAGE_BYTES,
         "maxVideoBytes": MAX_VIDEO_BYTES,
+        "firebaseDbUrl": FIREBASE_DB_URL,
+        "rtdbRoot": RTDB_ROOT,
     }
 
 
@@ -1373,6 +1402,18 @@ async def events(request: Request):
         raise HttpError(429, "Too many open tabs.")
     return StreamingResponse(event_source(me["id"], me["token"]), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+@api.post("/api/presence")
+async def update_presence(request: Request):
+    me = auth(request)
+    body = await read_json(request)
+    state = text(body, "state").strip().lower()
+    reason = text(body, "reason").strip()[:40] or "client"
+    if state not in ("active", "away"):
+        raise HttpError(400, "Invalid presence state.")
+    notified = _set_user_presence(me["id"], state, reason)
+    return {"ok": True, "state": state, "notified": notified}
 
 
 @api.get("/api/chats")
@@ -1696,10 +1737,10 @@ async def static(path: str, request: Request):
 _b2_csp_origin = f"https://{B2_ENDPOINT} " if B2_ENDPOINT else ""
 DEFAULT_CSP = (
     b"default-src 'self'; "
-    b"script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; "
+    b"script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.gstatic.com; "
     b"style-src 'self' 'unsafe-inline'; "
-    b"frame-src https://challenges.cloudflare.com; "
-    b"connect-src 'self' https://cloudflareinsights.com https://*.backblazeb2.com " + _b2_csp_origin.encode("ascii") + b"; "
+    b"frame-src https://challenges.cloudflare.com https://*.firebaseio.com; "
+    b"connect-src 'self' https://cloudflareinsights.com https://*.backblazeb2.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app " + _b2_csp_origin.encode("ascii") + b"; "
     b"media-src 'self' blob: https://*.backblazeb2.com " + _b2_csp_origin.encode("ascii") + b"; "
     b"img-src 'self' data: blob: https://em-content.zobj.net https://*.backblazeb2.com " + _b2_csp_origin.encode("ascii") + b"; "
     b"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
