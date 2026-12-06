@@ -1,18 +1,8 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en" dir="ltr" data-snow-fog="true"><!-- SNOW + FOG SWITCH: set data-snow-fog to "true" (on) or "false" (off) -->
 
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Expires" content="0">
-  <script>
-    /* No-cache: wipe any Cache Storage entries and never restore a stale back/forward-cache copy */
-    (function () {
-      try { if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }); } catch (e) { }
-      addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
-    })();
-  </script>
   <meta name="viewport"
     content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Suto: private messenger</title>
@@ -2195,165 +2185,68 @@
         transition: none !important
       }
     }
+
+    /* ============ Snow + fog effect (switch: data-snow-fog on <html>) ============ */
+    #fx-snow,
+    #fx-fog {
+      position: fixed;
+      inset: 0;
+      pointer-events: none
+    }
+
+    #fx-snow {
+      width: 100%;
+      height: 100%;
+      z-index: 2147482999
+    }
+
+    #fx-fog {
+      z-index: 2147483000;
+      overflow: hidden;
+      opacity: 1;
+      background: rgba(196, 202, 226, .62);
+      -webkit-backdrop-filter: blur(7px);
+      backdrop-filter: blur(7px);
+      will-change: opacity
+    }
+
+    #fx-fog i {
+      position: absolute;
+      inset: -25%;
+      display: block;
+      will-change: transform
+    }
+
+    #fx-fog i:nth-child(1) {
+      background: radial-gradient(40% 32% at 25% 30%, rgba(255, 255, 255, .55), transparent 70%), radial-gradient(45% 35% at 75% 65%, rgba(255, 255, 255, .45), transparent 70%);
+      animation: fxDriftA 26s ease-in-out infinite alternate
+    }
+
+    #fx-fog i:nth-child(2) {
+      background: radial-gradient(38% 30% at 65% 25%, rgba(235, 238, 255, .5), transparent 70%), radial-gradient(42% 34% at 30% 75%, rgba(255, 255, 255, .4), transparent 70%);
+      animation: fxDriftB 34s ease-in-out infinite alternate
+    }
+
+    @keyframes fxDriftA {
+      from { transform: translate3d(-6%, -3%, 0) }
+      to { transform: translate3d(6%, 3%, 0) }
+    }
+
+    @keyframes fxDriftB {
+      from { transform: translate3d(5%, 4%, 0) }
+      to { transform: translate3d(-5%, -4%, 0) }
+    }
+
+    html:not([data-snow-fog="true"]) #fx-fog,
+    html:not([data-snow-fog="true"]) #fx-snow {
+      display: none
+    }
   </style>
-  <!-- ============ SNOW + FOG EFFECT ============ -->
-  <script>
-    (function () {
-      /* ---------- HARDCODED SWITCH: true = snowfall + fog ON, false = completely OFF ---------- */
-      const EFFECTS_ENABLED = true;
-      /* ---------------------------------------------------------------------------------------- */
-      if (!EFFECTS_ENABLED) return;
-
-      const FOG_CLEAR_MS = 3000;           // how long the fog takes to thin out
-      const FLAKE = '\u2744\uFE0F';        // ❄️
-      const Z = 2147483000;
-      const root = document.documentElement;
-
-      /* ----- styles ----- */
-      const st = document.createElement('style');
-      st.id = 'fx-style';
-      st.textContent =
-        '#fx-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:' + (Z - 1) + '}' +
-        '#fx-fog{position:fixed;inset:0;pointer-events:none;z-index:' + Z + ';overflow:hidden;opacity:1;' +
-        'background:rgba(196,202,226,.62);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);' +
-        'will-change:opacity}' +
-        '#fx-fog i{position:absolute;inset:-25%;display:block;will-change:transform}' +
-        '#fx-fog i:nth-child(1){background:' +
-        'radial-gradient(40% 32% at 25% 30%,rgba(255,255,255,.55),transparent 70%),' +
-        'radial-gradient(45% 35% at 75% 65%,rgba(255,255,255,.45),transparent 70%);' +
-        'animation:fxDriftA 26s ease-in-out infinite alternate}' +
-        '#fx-fog i:nth-child(2){background:' +
-        'radial-gradient(38% 30% at 65% 25%,rgba(235,238,255,.5),transparent 70%),' +
-        'radial-gradient(42% 34% at 30% 75%,rgba(255,255,255,.4),transparent 70%);' +
-        'animation:fxDriftB 34s ease-in-out infinite alternate}' +
-        '@keyframes fxDriftA{from{transform:translate3d(-6%,-3%,0)}to{transform:translate3d(6%,3%,0)}}' +
-        '@keyframes fxDriftB{from{transform:translate3d(5%,4%,0)}to{transform:translate3d(-5%,-4%,0)}}';
-      root.appendChild(st);
-
-      /* ----- fog layer (created immediately at full density so there is no flash) ----- */
-      const fog = document.createElement('div');
-      fog.id = 'fx-fog';
-      fog.setAttribute('aria-hidden', 'true');
-      fog.innerHTML = '<i></i><i></i>';
-      root.appendChild(fog);
-
-      /* ----- snow canvas ----- */
-      const cv = document.createElement('canvas');
-      cv.id = 'fx-snow';
-      cv.setAttribute('aria-hidden', 'true');
-      root.appendChild(cv);
-
-      /* ---------- fog control ---------- */
-      let clearTimer = 0;
-      function fogFull() {                 // instantly dense
-        clearTimeout(clearTimer);
-        fog.style.transition = 'none';
-        fog.style.opacity = '1';
-      }
-      function fogClear() {                // dense -> gone over ~3s
-        clearTimeout(clearTimer);
-        fog.style.transition = 'none';
-        fog.style.opacity = '1';
-        void fog.offsetWidth;              // commit the dense state first
-        fog.style.transition = 'opacity ' + FOG_CLEAR_MS + 'ms cubic-bezier(.4,0,.6,1)';
-        fog.style.opacity = '0';
-      }
-      function enter() { fogFull(); fogClear(); }
-
-      // first visit / reload
-      fogFull();
-      let started = false;
-      function firstEnter() {
-        if (started) return;
-        started = true;
-        if (!document.hidden) fogClear();   // if opened in a background tab, wait until it is shown
-      }
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', firstEnter);
-        setTimeout(firstEnter, 1200);
-      } else firstEnter();
-
-      // leaving the tab/app -> fog comes back; returning -> fog clears again
-      document.addEventListener('visibilitychange', function () {
-        if (document.hidden) fogFull();
-        else { started = true; enter(); }
-      });
-      addEventListener('pagehide', fogFull);
-      addEventListener('pageshow', function (e) { if (e.persisted && !document.hidden) enter(); });
-
-      // offline -> online behaves like a fresh visit
-      addEventListener('online', function () { if (!document.hidden) enter(); });
-
-      /* ---------- snowfall ---------- */
-      const ctx = cv.getContext('2d');
-      let W = 0, H = 0, dpr = 1;
-      function size() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        W = innerWidth; H = innerHeight;
-        cv.width = Math.round(W * dpr);
-        cv.height = Math.round(H * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      size();
-      addEventListener('resize', size);
-
-      // pre-render the emoji once, then just scale the sprite
-      const S = 64, sprite = document.createElement('canvas');
-      sprite.width = sprite.height = S;
-      const sc = sprite.getContext('2d');
-      sc.font = '46px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-      sc.textAlign = 'center';
-      sc.textBaseline = 'middle';
-      sc.fillText(FLAKE, S / 2, S / 2 + 2);
-
-      const rnd = function (a, b) { return a + Math.random() * (b - a); };
-      function flake(initial) {
-        return {
-          x: rnd(0, W),
-          y: initial ? rnd(-H, 0) : rnd(-60, -20),   // always enters from the top
-          s: rnd(10, 28),                             // size px
-          v: rnd(35, 90),                             // fall speed px/s
-          amp: rnd(8, 34),                            // sway width
-          ph: rnd(0, Math.PI * 2),
-          sw: rnd(0.4, 1.1),                          // sway speed
-          r: rnd(0, Math.PI * 2),
-          rv: rnd(-0.8, 0.8),
-          a: rnd(0.45, 0.95)
-        };
-      }
-      const count = Math.round(Math.min(70, Math.max(26, innerWidth / 16)));
-      const flakes = [];
-      for (let i = 0; i < count; i++) flakes.push(flake(true));
-
-      let last = 0;
-      function frame(t) {
-        requestAnimationFrame(frame);
-        const dt = Math.min((t - last) / 1000 || 0, 0.05);
-        last = t;
-        ctx.clearRect(0, 0, W, H);
-        for (let i = 0; i < flakes.length; i++) {
-          const f = flakes[i];
-          f.y += f.v * dt;
-          f.ph += f.sw * dt;
-          f.r += f.rv * dt;
-          if (f.y - f.s > H) { flakes[i] = flake(false); continue; }
-          const x = f.x + Math.sin(f.ph) * f.amp;
-          ctx.globalAlpha = f.a;
-          ctx.save();
-          ctx.translate(x, f.y);
-          ctx.rotate(f.r);
-          ctx.drawImage(sprite, -f.s / 2, -f.s / 2, f.s, f.s);
-          ctx.restore();
-        }
-        ctx.globalAlpha = 1;
-      }
-      requestAnimationFrame(frame);
-    })();
-  </script>
-  <!-- ============ /SNOW + FOG EFFECT ============ -->
 </head>
 
 <body>
+  <div id="fx-fog" aria-hidden="true"><i></i><i></i></div>
+  <canvas id="fx-snow" aria-hidden="true"></canvas>
   <img class="sky" src="/art.svg" alt="" aria-hidden="true">
   <noscript>
     <p class="noscript">Suto needs JavaScript to send and receive messages.</p>
@@ -2463,16 +2356,91 @@
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
-  <script>
-    (function () {
-      var s = document.createElement('script');
-      s.src = '/emoji-data.js?v=' + Date.now();
-      s.onerror = function () { var f = document.createElement('script'); f.src = '/emoji-data.js'; document.head.appendChild(f); };
-      document.head.appendChild(s);
-    })();
-  </script>
+  <script src="/emoji-data.js" defer></script>
   <script data-file="/app.js">
     'use strict';
+
+    /* ============ Snow + fog effect (switch: data-snow-fog on <html>) ============ */
+    (function () {
+      const html = document.documentElement;
+      const fog = document.getElementById('fx-fog');
+      const cv = document.getElementById('fx-snow');
+      if (html.getAttribute('data-snow-fog') !== 'true' || !fog || !cv) return;
+
+      const FOG_CLEAR_MS = 3000;
+      const FLAKE = '\u2744\uFE0F'; // snowflake emoji
+
+      /* ---- fog: starts dense in CSS, thins out over ~3s ---- */
+      function fogFull() {
+        fog.style.transition = 'none';
+        fog.style.opacity = '1';
+      }
+      function fogClear() {
+        fogFull();
+        void fog.offsetWidth;
+        fog.style.transition = 'opacity ' + FOG_CLEAR_MS + 'ms cubic-bezier(.4,0,.6,1)';
+        fog.style.opacity = '0';
+      }
+      if (!document.hidden) fogClear();
+      document.addEventListener('visibilitychange', () => { if (document.hidden) fogFull(); else fogClear(); });
+      addEventListener('pagehide', fogFull);
+      addEventListener('pageshow', (e) => { if (e.persisted && !document.hidden) fogClear(); });
+      addEventListener('online', () => { if (!document.hidden) fogClear(); });
+
+      /* ---- snow ---- */
+      const ctx = cv.getContext('2d');
+      let W = 0, H = 0;
+      function size() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = innerWidth; H = innerHeight;
+        cv.width = Math.round(W * dpr);
+        cv.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      size();
+      addEventListener('resize', size);
+
+      const S = 64, sprite = document.createElement('canvas');
+      sprite.width = sprite.height = S;
+      const sc = sprite.getContext('2d');
+      sc.font = '46px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      sc.textAlign = 'center';
+      sc.textBaseline = 'middle';
+      sc.fillText(FLAKE, S / 2, S / 2 + 2);
+
+      const rnd = (a, b) => a + Math.random() * (b - a);
+      const flake = (initial) => ({
+        x: rnd(0, W), y: initial ? rnd(-H, 0) : rnd(-60, -20),
+        s: rnd(10, 28), v: rnd(35, 90), amp: rnd(8, 34),
+        ph: rnd(0, Math.PI * 2), sw: rnd(0.4, 1.1),
+        r: rnd(0, Math.PI * 2), rv: rnd(-0.8, 0.8), a: rnd(0.45, 0.95)
+      });
+      const flakes = [];
+      const SNOW_COUNT_MAX = 40, SNOW_COUNT_MIN = 14; // fewer flakes = lower density
+      const count = Math.round(Math.min(SNOW_COUNT_MAX, Math.max(SNOW_COUNT_MIN, innerWidth / 28)));
+      for (let i = 0; i < count; i++) flakes.push(flake(true));
+
+      let last = 0;
+      function frame(t) {
+        requestAnimationFrame(frame);
+        const dt = Math.min((t - last) / 1000 || 0, 0.05);
+        last = t;
+        ctx.clearRect(0, 0, W, H);
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          f.y += f.v * dt; f.ph += f.sw * dt; f.r += f.rv * dt;
+          if (f.y - f.s > H) { flakes[i] = flake(false); continue; }
+          ctx.globalAlpha = f.a;
+          ctx.save();
+          ctx.translate(f.x + Math.sin(f.ph) * f.amp, f.y);
+          ctx.rotate(f.r);
+          ctx.drawImage(sprite, -f.s / 2, -f.s / 2, f.s, f.s);
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+      requestAnimationFrame(frame);
+    })();
     const $ = (id) => document.getElementById(id);
     const root = document.documentElement;
     const app = $('app'), scroller = $('scroller'), rowsEl = $('rows'), input = $('input');
@@ -4495,8 +4463,7 @@
        ============================================================ */
     (async function start() {
       syncViewport();
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=' + Date.now(), { updateViaCache: 'none' })
-        .catch(() => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { }));
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { });
       api('/config').then((c) => {
         S.signup = c.signup;
         $('authSwitch').hidden = !c.signup;
