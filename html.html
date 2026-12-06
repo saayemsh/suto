@@ -3493,6 +3493,13 @@
       const { chats } = await api('/chats');
       if (n !== chatsRequest || !S.me) return;
       S.chats = chats;
+      for (const c of S.chats) {
+        const cached = rtdbLastPresence.get(c.other.id);
+        if (cached && !c.blocked) {
+          c.other.online = cached.online;
+          if (cached.lastSeen !== undefined) c.other.lastSeen = cached.lastSeen;
+        }
+      }
       syncRtdbWatchers();
       renderList(); renderHeader();
       if (S.active) keepPlace(renderLog);
@@ -3749,6 +3756,14 @@
        ============================================================ */
     let rtdb = null, rtdbConnRef = null, rtdbConnFn = null, rtdbSelfRef = null, rtdbSelfPath = '';
     const rtdbPeerRefs = new Map(); // userId -> { ref, fn }
+    const rtdbLastPresence = new Map(); // userId -> { online, lastSeen }
+    let blurTimer = 0, ignoreBlurUntil = 0, dialogOpen = false, pickingMedia = false;
+
+    function safeConfirm(msg) {
+      dialogOpen = true;
+      try { return confirm(msg); }
+      finally { dialogOpen = false; ignoreBlurUntil = Date.now() + 300; }
+    }
 
     function applyPresence(userId, online, lastSeen) {
       const c = S.chats.find((x) => x.other.id === userId);
@@ -3804,7 +3819,10 @@
         const ref = db.ref(`${S.rtdbRoot}/presence/${id}`);
         const fn = (snap) => {
           const val = snap.val();
-          if (val && typeof val === 'object') applyPresence(id, Boolean(val.online), val.lastSeen);
+          if (val && typeof val === 'object') {
+            rtdbLastPresence.set(id, { online: Boolean(val.online), lastSeen: val.lastSeen });
+            applyPresence(id, Boolean(val.online), val.lastSeen);
+          }
         };
         ref.on('value', fn, () => { });
         rtdbPeerRefs.set(id, { ref, fn });
@@ -3854,6 +3872,23 @@
         try { entry.ref.off('value', entry.fn); } catch { }
       }
       rtdbPeerRefs.clear();
+      rtdbLastPresence.clear();
+      clearTimeout(blurTimer);
+    }
+
+    function markAway(reason) {
+      if (!S.me || S.away) return;
+      S.away = true;
+      reportPresence('away', reason);
+    }
+
+    function markActive(reason) {
+      if (!S.me) return;
+      const wasAway = S.away;
+      S.away = false;
+      if (wasAway || reason === 'login') {
+        reportPresence('active', reason);
+      }
     }
 
     function reportPresence(state, reason) {
@@ -3879,10 +3914,7 @@
         $('net').hidden = true;
         resync();
         startRtdbPresence();
-        if (!document.hidden && S.away) {
-          S.away = false;
-          reportPresence('active', 'sse-open');
-        }
+        if (!document.hidden && S.away) markActive('sse-open');
       };
       es.onerror = () => {
         $('net').hidden = false;
@@ -3915,11 +3947,11 @@
       on('selfread', () => loadChats().catch(() => { }));
       on('chats', () => loadChats().catch(() => { }));
       on('presence', ({ userId, online, lastSeen }) => applyPresence(userId, online, lastSeen));
-      setInterval(() => {
-        const c = chat();
-        if (c && !c.blocked && !c.other.online && c.other.lastSeen) renderHeader();
-      }, 30_000);
     }
+    setInterval(() => {
+      const c = chat();
+      if (c && !c.blocked && !c.other.online && c.other.lastSeen) renderHeader();
+    }, 30_000);
 
     async function resync() {
       try {
@@ -4088,7 +4120,7 @@
 
     $('blockBtn').onclick = async () => {
       const c = chat();
-      if (!c || (!c.blocked && !confirm(`Block ${c.other.name}? Neither of you will be able to send messages.`))) return;
+      if (!c || (!c.blocked && !safeConfirm(`Block ${c.other.name}? Neither of you will be able to send messages.`))) return;
       try { await api(`/chats/${c.id}/block`, { method: 'POST', body: { blocked: !c.blocked } }); await loadChats(); } catch { }
     };
 
@@ -4097,8 +4129,9 @@
       $(id).addEventListener('pointerdown', (e) => e.preventDefault());
       $(id).addEventListener('mousedown', (e) => e.preventDefault());
     }
-    $('attachBtn').onclick = () => $('mediaInput').click();
-    $('mediaInput').onchange = (e) => { const f = e.target.files?.[0]; if (f) pickMedia(f); };
+    $('attachBtn').onclick = () => { pickingMedia = true; $('mediaInput').click(); };
+    $('mediaInput').onchange = (e) => { pickingMedia = false; ignoreBlurUntil = Date.now() + 300; const f = e.target.files?.[0]; if (f) pickMedia(f); };
+    $('mediaInput').addEventListener('cancel', () => { pickingMedia = false; ignoreBlurUntil = Date.now() + 300; });
     $('mediaCancel').onclick = () => clearPendingMedia();
     input.addEventListener('paste', (e) => {
       const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && /^(image|video)\//.test(i.type));
@@ -4178,7 +4211,7 @@
       if (act === 'love') love(m, !m.loves.includes(S.me.id));
       if (act === 'copy') navigator.clipboard?.writeText(m.body).then(() => play(rowCache.get(key)?.el.querySelector('.slip'),
         [{ scale: 1 }, { scale: 1.05 }, { scale: 1 }], 280)).catch(() => { });
-      if (act === 'delete' && confirm('Delete this message for both of you?'))
+      if (act === 'delete' && safeConfirm('Delete this message for both of you?'))
         api(`/messages/${m.id}`, { method: 'DELETE' }).then(({ message }) => { upsert(message); keepPlace(renderLog); }).catch(() => { });
       if (act === 'retry') { delete m.failed; saveOutbox(); flush(); }
       if (act === 'discard') {
@@ -4221,40 +4254,64 @@
     document.addEventListener('visibilitychange', () => {
       if (!S.me) return;
       if (document.hidden) {
-        if (!S.away) {
-          S.away = true;
-          reportPresence('away', 'minimize');
-        }
+        clearTimeout(blurTimer);
+        markAway('minimize');
       } else {
         syncViewport();
         resync();
-        if (S.away) {
-          S.away = false;
-          reportPresence('active', 'resume');
-        }
+        markActive('resume');
       }
     });
+    document.addEventListener('freeze', () => {
+      if (S.me) {
+        clearTimeout(blurTimer);
+        markAway('freeze');
+      }
+    });
+    document.addEventListener('resume', () => {
+      if (S.me && !document.hidden) {
+        syncViewport();
+        resync();
+        markActive('lifecycle-resume');
+      }
+    });
+    addEventListener('blur', () => {
+      if (!S.me || S.away || dialogOpen || pickingMedia || Date.now() < ignoreBlurUntil) return;
+      clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        if (S.me && !S.away && !dialogOpen && !pickingMedia && Date.now() >= ignoreBlurUntil && !document.hasFocus()) {
+          markAway('blur');
+        }
+      }, 250);
+    });
+    addEventListener('focus', () => {
+      clearTimeout(blurTimer);
+      if (pickingMedia) { pickingMedia = false; ignoreBlurUntil = Date.now() + 300; }
+      if (S.me && !document.hidden) markActive('focus');
+    });
     addEventListener('pagehide', () => {
-      if (S.me && !S.away) {
-        S.away = true;
-        reportPresence('away', 'pagehide');
+      if (S.me) {
+        clearTimeout(blurTimer);
+        markAway('pagehide');
+      }
+    });
+    addEventListener('beforeunload', () => {
+      if (S.me) {
+        clearTimeout(blurTimer);
+        markAway('unload');
       }
     });
     addEventListener('pageshow', () => {
-      if (S.me && !document.hidden && S.away) {
-        S.away = false;
+      if (S.me && !document.hidden) {
         syncViewport();
         resync();
-        reportPresence('active', 'pageshow');
+        markActive('pageshow');
       }
     });
     addEventListener('online', () => {
       if (!S.me) return;
       connect();
-      if (!document.hidden) {
-        S.away = false;
-        reportPresence('active', 'net-online');
-      }
+      if (!document.hidden) markActive('net-online');
     });
     addEventListener('offline', () => {
       $('net').hidden = false;
