@@ -231,6 +231,10 @@ RT_COLS = {t: [r["name"] for r in db.execute(f"PRAGMA table_info({t})").fetchall
 _RT_BAD_KEY = re.compile(r"[.$#\[\]/\x00-\x1f\x7f]")
 _rt_lock = threading.Lock()
 _rt_creds = None
+_fcm_lock = threading.Lock()
+_fcm_creds = None
+FCM_TOPIC = "all"
+FCM_TTL_SECONDS = 3600
 
 
 def rt_key(values):
@@ -295,6 +299,61 @@ def _rt_access_token():
             from google.auth.transport.requests import Request as GoogleRequest
             _rt_creds.refresh(GoogleRequest())
         return _rt_creds.token
+
+
+def _fcm_access_token_and_project():
+    """OAuth token and project_id for Firebase Cloud Messaging, or (None, None) if unconfigured."""
+    global _fcm_creds
+    if not HAS_SERVICE_ACCOUNT:
+        return None, None
+    with _fcm_lock:
+        if _fcm_creds is None:
+            info = service_account_info()
+            if not info:
+                return None, None
+            try:
+                from google.oauth2 import service_account
+            except ImportError:
+                return None, None
+            _fcm_creds = service_account.Credentials.from_service_account_info(
+                info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+        if not _fcm_creds.valid:
+            from google.auth.transport.requests import Request as GoogleRequest
+            _fcm_creds.refresh(GoogleRequest())
+        project_id = getattr(_fcm_creds, "project_id", None) or FIREBASE_PROJECT_ID
+        return _fcm_creds.token, project_id
+
+
+def send_fcm_notification(title, body):
+    """Send a DATA-ONLY, HIGH priority FCM message to topic 'all' (matches send_notification.py)."""
+    try:
+        token, project_id = _fcm_access_token_and_project()
+        if not token or not project_id:
+            return
+        payload = {
+            "message": {
+                "topic": FCM_TOPIC,
+                # DATA-ONLY: app's onMessageReceived always runs, so custom vibration works
+                "data": {"title": str(title), "body": str(body)},
+                "android": {
+                    "priority": "HIGH",
+                    "ttl": f"{FCM_TTL_SECONDS}s",
+                },
+            }
+        }
+        req = urllib.request.Request(
+            f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send",
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json; charset=UTF-8",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp.read()
+    except Exception as err:
+        print(f"[fcm] notification failed: {err}", flush=True)
 
 
 def rt_request(method, path, body=None, timeout=30, params=None):
@@ -1023,6 +1082,7 @@ async def event_source(user_id, token):
             run("UPDATE users SET last_seen = ? WHERE id = ?", now_ms(), user_id)
             for partner in partners_of(user_id):
                 emit(partner, "presence", {"userId": user_id, "online": True})
+            asyncio.create_task(asyncio.to_thread(send_fcm_notification, "Suto", "Online"))
         yield "retry: 2500\n\n:ok\n\n"
         while True:
             try:
