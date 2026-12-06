@@ -12,6 +12,7 @@ Settings (environment variables):
     FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY / FIREBASE_PROJECT_ID
                           alternative to FIREBASE_SERVICE_ACCOUNT, as three separate variables
     FIREBASE_DB_SECRET    legacy database secret (alternative to a service account)
+    CLEAR_BANS=1          remove every saved IP ban at startup (use once, then delete the variable)
     DATA_DIR              small local folder (only holds the auto-generated .secret), default ./data
     NODE_ENV              or APP_ENV=production: secure cookies + HSTS (needs HTTPS)
     TRUST_PROXY           number of reverse proxies in front (usually 1)
@@ -443,6 +444,17 @@ if not (HAS_SERVICE_ACCOUNT or FIREBASE_DB_SECRET):
           "and lock the rules to {\".read\": false, \".write\": false}.", flush=True)
 rt_hydrate()
 rt_install_change_tracking()
+if os.environ.get("CLEAR_BANS", "").strip() == "1":
+    removed = db.execute("DELETE FROM bans").rowcount
+    print(f"CLEAR_BANS=1: removed {removed} IP ban(s). Remove CLEAR_BANS from the environment afterwards.", flush=True)
+else:
+    _live = db.execute("SELECT ip, until, reason, strikes FROM bans WHERE until > ? ORDER BY until DESC LIMIT 20",
+                       (int(time.time() * 1000),)).fetchall()
+    for _b in _live:
+        print(f"ACTIVE BAN {_b['ip']} until {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(_b['until'] / 1000))} UTC "
+              f"(strike {_b['strikes']}): {_b['reason']}", flush=True)
+    if _live:
+        print(f"{len(_live)} IP ban(s) are active. Set CLEAR_BANS=1 for one start to remove them.", flush=True)
 rt_writer = RtdbWriter()
 rt_writer.start()
 rt_writer.put("_meta", {"app": "suto", "schema": 1, "lastBoot": int(time.time() * 1000)})
@@ -604,6 +616,15 @@ def is_banned(ip):
 def ban_ip(ip, seconds, reason):
     if ip == "unknown":
         return
+    try:
+        public = ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return
+    if not public:
+        # A private/loopback address is normally your own reverse proxy (TRUST_PROXY wrong). Banning it would block everyone.
+        print(f"NOTE: not banning non-public address {ip} ({reason}). If every visitor shows this address, "
+              f"set TRUST_PROXY to the number of proxies in front of the server.", flush=True)
+        return
     prev = one("SELECT strikes FROM bans WHERE ip = ?", ip)
     count = (prev["strikes"] + 1) if prev else 1
     multiplier = min(24, 2 ** min(count - 1, 4))
@@ -612,6 +633,8 @@ def ban_ip(ip, seconds, reason):
         "ON CONFLICT(ip) DO UPDATE SET until = MAX(until, excluded.until), reason = excluded.reason, strikes = ?",
         ip, until, reason[:120], count, count)
     ban_cache[ip] = until
+    print(f"BANNED {ip} until {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(until / 1000))} UTC "
+          f"(strike {count}): {reason}", flush=True)
 
 
 def record_strike(ip, reason, threshold=2, ban_seconds=3600):
