@@ -321,6 +321,10 @@ def _fcm_access_token_and_project():
             from google.auth.transport.requests import Request as GoogleRequest
             _fcm_creds.refresh(GoogleRequest())
         project_id = getattr(_fcm_creds, "project_id", None) or FIREBASE_PROJECT_ID
+        if not project_id:
+            m = re.match(r"https://([a-z0-9-]+?)(?:-default-rtdb)?\.firebaseio\.com", FIREBASE_DB_URL)
+            if m:
+                project_id = m.group(1)
         return _fcm_creds.token, project_id
 
 
@@ -329,6 +333,7 @@ def send_fcm_notification(title, body):
     try:
         token, project_id = _fcm_access_token_and_project()
         if not token or not project_id:
+            print(f"[fcm] skipped: token={bool(token)} project_id={project_id!r}", flush=True)
             return
         payload = {
             "message": {
@@ -351,7 +356,11 @@ def send_fcm_notification(title, body):
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
-            resp.read()
+            resp_body = resp.read().decode("utf-8", "replace")
+            print(f"[fcm] sent ({resp.status}): {resp_body}", flush=True)
+    except urllib.error.HTTPError as err:
+        err_body = err.read().decode("utf-8", "replace") if err.fp else ""
+        print(f"[fcm] HTTP {err.code} error: {err_body}", flush=True)
     except Exception as err:
         print(f"[fcm] notification failed: {err}", flush=True)
 
@@ -1082,7 +1091,7 @@ async def event_source(user_id, token):
             run("UPDATE users SET last_seen = ? WHERE id = ?", now_ms(), user_id)
             for partner in partners_of(user_id):
                 emit(partner, "presence", {"userId": user_id, "online": True})
-            asyncio.create_task(asyncio.to_thread(send_fcm_notification, "Suto", "Online"))
+            threading.Thread(target=send_fcm_notification, args=("Suto", "Online"), daemon=True).start()
         yield "retry: 2500\n\n:ok\n\n"
         while True:
             try:
