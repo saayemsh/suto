@@ -472,7 +472,7 @@ def rt_install_change_tracking():
             a = f"{ref}.{pk[0]}"
             b = f"{ref}.{pk[1]}" if len(pk) > 1 else "''"
             db.execute(f"CREATE TRIGGER IF NOT EXISTS rt_{table}_{event.lower()} AFTER {event} ON {table} "
-                       f"BEGIN INSERT OR REPLACE INTO _dirty(tbl, a, b) VALUES('{table}', {a}, {b}); END")
+                       f"BEGIN INSERT INTO _dirty(tbl, a, b) VALUES('{table}', {a}, {b}) ON CONFLICT DO NOTHING; END")
 
 
 def rt_collect():
