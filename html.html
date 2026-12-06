@@ -3,6 +3,16 @@
 
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <script>
+    /* No-cache: wipe any Cache Storage entries and never restore a stale back/forward-cache copy */
+    (function () {
+      try { if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }); } catch (e) { }
+      addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+    })();
+  </script>
   <meta name="viewport"
     content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Suto: private messenger</title>
@@ -2453,7 +2463,14 @@
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
-  <script src="/emoji-data.js" defer></script>
+  <script>
+    (function () {
+      var s = document.createElement('script');
+      s.src = '/emoji-data.js?v=' + Date.now();
+      s.onerror = function () { var f = document.createElement('script'); f.src = '/emoji-data.js'; document.head.appendChild(f); };
+      document.head.appendChild(s);
+    })();
+  </script>
   <script data-file="/app.js">
     'use strict';
     const $ = (id) => document.getElementById(id);
@@ -4478,7 +4495,8 @@
        ============================================================ */
     (async function start() {
       syncViewport();
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { });
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=' + Date.now(), { updateViaCache: 'none' })
+        .catch(() => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { }));
       api('/config').then((c) => {
         S.signup = c.signup;
         $('authSwitch').hidden = !c.signup;
