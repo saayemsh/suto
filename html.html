@@ -222,19 +222,20 @@
       min-width: 0;
       display: flex;
       flex-direction: column;
+      gap: 2px;
       line-height: 1.2
     }
 
     .who strong {
       font-weight: 600;
-      font-size: 1.08rem;
+      font-size: clamp(.94rem, 2.8vw, 1.08rem);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis
     }
 
     .who span {
-      font-size: .82rem;
+      font-size: clamp(.72rem, 2.2vw, .82rem);
       color: var(--mist);
       white-space: nowrap;
       overflow: hidden;
@@ -1833,12 +1834,6 @@
       .bar {
         min-height: calc(46px + var(--sat))
       }
-
-      .who {
-        flex-direction: row;
-        align-items: baseline;
-        gap: 10px
-      }
     }
 
     @media (forced-colors:active) {
@@ -2245,6 +2240,7 @@
     .score {
       position: relative;
       flex: none;
+      max-width: 100%;
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -2274,6 +2270,7 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
+      white-space: nowrap;
       color: var(--mist);
       transition: color .3s
     }
@@ -2402,13 +2399,29 @@
       --c: var(--rose)
     }
 
-    @media (max-width:380px) {
+    @media (max-width:520px) {
+      #roomBar {
+        gap: 6px;
+        padding: var(--sat) max(10px, var(--sar)) 0 max(6px, var(--sal))
+      }
+
+      #roomBar .back {
+        width: 36px
+      }
+
+      #roomBar #blockBtn {
+        padding: 0 6px;
+        font-size: .84rem
+      }
+
       .score {
-        padding: 5px 8px
+        padding: 4px 8px;
+        gap: 2px;
+        font-size: clamp(.72rem, 3.1vw, .82rem)
       }
 
       .score .duel {
-        gap: 6px
+        gap: 5px
       }
 
       .score .coin {
@@ -2417,8 +2430,22 @@
       }
 
       .score .side {
-        gap: 3px;
-        font-size: .8rem
+        gap: 3px
+      }
+
+      .score .vs {
+        height: 10px
+      }
+    }
+
+    @media (max-width:360px) {
+      .score {
+        padding: 4px 7px;
+        font-size: .7rem
+      }
+
+      .score .duel {
+        gap: 4px
       }
     }
 
@@ -2613,6 +2640,12 @@
       sc.textAlign = 'center';
       sc.textBaseline = 'middle';
       sc.fillText(FLAKE, S / 2, S / 2 + 2);
+      const flakeImg = new Image();
+      flakeImg.onload = () => {
+        sc.clearRect(0, 0, S, S);
+        sc.drawImage(flakeImg, 2, 2, S - 4, S - 4);
+      };
+      flakeImg.src = 'https://em-content.zobj.net/source/facebook/431/snowflake_2744-fe0f.png';
 
       const rnd = (a, b) => a + Math.random() * (b - a);
       const flake = (initial) => ({
@@ -2981,7 +3014,14 @@
       const scoreKey = (c, u) => `${base()}/scores/c${c}/u${u}`;
       const num = (v) => (Number.isFinite(+v) ? +v : 0);
       const asList = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
-      const fmt = (n) => (Math.abs(n) >= 100000 ? Math.round(n / 1000) + 'k' : Math.round(n).toLocaleString('en-US')).replace('-', '−');
+      const fmt = (n) => {
+        const a = Math.abs(n), s = n < 0 ? '−' : '';
+        if (a >= 1e9) return s + (a / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+        if (a >= 1e6) return s + (a / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+        if (a >= 1e5) return s + Math.round(a / 1000) + 'k';
+        if (a >= 1e4) return s + (a / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+        return s + Math.round(a).toLocaleString('en-US');
+      };
 
       let cfg = store.get(LS_CFG) || null;             // null: nothing saved in the database yet -> starter list
       let uid = 0, queue = [], flushing = false, connected = false, attachTimer = 0, retryTimer = 0;
