@@ -1737,10 +1737,10 @@ async def static(path: str, request: Request):
 _b2_csp_origin = f"https://{B2_ENDPOINT} " if B2_ENDPOINT else ""
 DEFAULT_CSP = (
     b"default-src 'self'; "
-    b"script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.gstatic.com; "
+    b"script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.gstatic.com https://*.firebaseio.com https://*.firebasedatabase.app; "
     b"style-src 'self' 'unsafe-inline'; "
-    b"frame-src https://challenges.cloudflare.com https://*.firebaseio.com; "
-    b"connect-src 'self' https://cloudflareinsights.com https://*.backblazeb2.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app " + _b2_csp_origin.encode("ascii") + b"; "
+    b"frame-src https://challenges.cloudflare.com https://*.firebaseio.com https://*.firebasedatabase.app; "
+    b"connect-src 'self' https://www.gstatic.com https://cloudflareinsights.com https://*.backblazeb2.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app " + _b2_csp_origin.encode("ascii") + b"; "
     b"media-src 'self' blob: https://*.backblazeb2.com " + _b2_csp_origin.encode("ascii") + b"; "
     b"img-src 'self' data: blob: https://em-content.zobj.net https://*.backblazeb2.com " + _b2_csp_origin.encode("ascii") + b"; "
     b"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
