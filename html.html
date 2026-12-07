@@ -2241,6 +2241,193 @@
     html:not([data-snow-fog="true"]) #fx-snow {
       display: none
     }
+    /* ============ Points game: top-bar score chip + coin burst ============ */
+    .score {
+      position: relative;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 5px 11px 5px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgb(255 255 255 / .045);
+      font-size: .84rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      user-select: none;
+      -webkit-user-select: none
+    }
+
+    .score[hidden] {
+      display: none
+    }
+
+    .score .duel {
+      display: flex;
+      align-items: center;
+      gap: 9px
+    }
+
+    .score .side {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--mist);
+      transition: color .3s
+    }
+
+    .score .side.me {
+      --c: var(--moon)
+    }
+
+    .score .side.them {
+      --c: var(--rose)
+    }
+
+    .score .side.lead {
+      color: var(--ink)
+    }
+
+    .score .side b {
+      font-weight: inherit;
+      min-width: 1ch
+    }
+
+    .score .coin {
+      width: 14px;
+      height: 14px;
+      flex: none;
+      color: var(--c)
+    }
+
+    .score .coin circle:first-child {
+      fill: currentColor
+    }
+
+    .score .coin circle:last-child {
+      fill: none;
+      stroke: var(--night);
+      stroke-opacity: .4;
+      stroke-width: 1.4
+    }
+
+    .score .vs {
+      width: 1px;
+      height: 12px;
+      background: var(--line)
+    }
+
+    .score .split {
+      display: block;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--rose);
+      opacity: .75;
+      overflow: hidden
+    }
+
+    .score .split b {
+      display: block;
+      height: 100%;
+      background: var(--moon);
+      transform-origin: left;
+      transition: transform .6s cubic-bezier(.2, .8, .2, 1)
+    }
+
+    .score .plus {
+      position: absolute;
+      top: calc(100% + 8px);
+      z-index: 5;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      max-width: 62vw;
+      padding: 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--plum);
+      color: var(--ink);
+      font-size: .9rem;
+      font-weight: 700;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 6px 18px rgb(0 0 0 / .35)
+    }
+
+    .score .plus.me {
+      left: 0;
+      color: var(--moon)
+    }
+
+    .score .plus.them {
+      right: 0;
+      color: var(--rose)
+    }
+
+    .score .plus.neg {
+      color: #ff8d8d
+    }
+
+    .score .plus i {
+      font-style: normal;
+      font-size: .74rem;
+      font-weight: 500;
+      color: var(--mist);
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
+
+    .coin-fly {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 60;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle at 34% 30%, #fff 0 9%, var(--c) 10%);
+      box-shadow: inset 0 0 0 2.5px rgb(26 20 40 / .28), 0 0 8px var(--c);
+      will-change: transform, opacity
+    }
+
+    .coin-fly.me {
+      --c: var(--moon)
+    }
+
+    .coin-fly.them {
+      --c: var(--rose)
+    }
+
+    @media (max-width:380px) {
+      .score {
+        padding: 5px 8px
+      }
+
+      .score .duel {
+        gap: 6px
+      }
+
+      .score .coin {
+        width: 11px;
+        height: 11px
+      }
+
+      .score .side {
+        gap: 3px;
+        font-size: .8rem
+      }
+    }
+
+    @media (max-height:460px) {
+      .score .split {
+        display: none
+      }
+    }
+
   </style>
 </head>
 
@@ -2295,6 +2482,14 @@
           </svg>
         </button>
         <div class="who"><strong id="peerName"></strong><span id="peerState"></span></div>
+        <div class="score" id="score" hidden role="group" aria-label="Points">
+          <div class="duel">
+            <span class="side me" id="scoreMe"><svg class="coin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg><b id="scoreMeN">0</b></span>
+            <span class="vs" aria-hidden="true"></span>
+            <span class="side them" id="scoreThem"><b id="scoreThemN">0</b><svg class="coin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg></span>
+          </div>
+          <i class="split" aria-hidden="true"><b id="scoreSplit"></b></i>
+        </div>
         <button class="text-btn" id="blockBtn" type="button">Block</button>
       </header>
       <p class="net" id="net" role="status" hidden>Reconnecting. Your messages will send when you are back.</p>
@@ -2677,6 +2872,316 @@
         if (e.target === el) { el.classList.remove(name); el.removeEventListener('animationend', done); }
       });
     }
+    /* ============================================================
+       Points game: coins for sweet words. Scores live in RTDB at <root>/game/scores/c<chat>/u<user>,
+       the keyword list at <root>/game/config (edited from the standalone admin.html).
+       Every client only writes its own score; unsent points wait in localStorage.
+       ============================================================ */
+    const Game = (() => {
+      /* SutoGame scoring engine: shared verbatim by the app and the admin page. */
+      const E = (() => {
+        const DEFAULTS = { charPoints: 5, countSpaces: false, defaultMatch: 50 };
+        const STARTER = [
+          { text: 'I love you', points: 100, mode: 'fixed', match: 60, strictStart: false, cap: 0, fx: true, on: true },
+          { text: 'Jannn', points: 50, mode: 'fixed', match: 80, strictStart: true, cap: 0, fx: true, on: true },
+          { text: 'Pakhi', points: 40, mode: 'fixed', match: 70, strictStart: true, cap: 0, fx: true, on: true },
+          { text: 'Kuttar baccah', points: -10, mode: 'fixed', match: 50, strictStart: true, cap: 0, fx: true, on: true },
+          { text: 'Ummah', points: 4, mode: 'perChar', match: 70, strictStart: true, cap: 0, fx: true, on: true },
+        ];
+        const collapse = (s) => s.replace(/(.)\1+/gu, '$1');
+        /* Split into words (letters/digits), keep the raw length, and collapse stretched letters: "Ummmmah" -> "umah". */
+        function tokens(str) {
+          const out = [];
+          for (const m of String(str).toLowerCase().matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+            out.push({ raw: Array.from(m[0]).length, norm: Array.from(collapse(m[0])) });
+          }
+          return out;
+        }
+        function lcs(a, b) {
+          if (!a.length || !b.length) return 0;
+          let prev = new Array(b.length + 1).fill(0);
+          for (let i = 1; i <= a.length; i++) {
+            const cur = [0];
+            for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+            prev = cur;
+          }
+          return prev[b.length];
+        }
+        const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+        const cleanKeywords = (raw) => Object.entries(raw || {}).map(([id, k]) => ({ id, ...k }))
+          .filter((k) => k && typeof k.text === 'string' && k.on !== false && tokens(k.text).length);
+
+        /* Returns { total, chars, hits:[{id,text,points,fx}], special } for one sent message. */
+        function score(body, cfg) {
+          const s = { ...DEFAULTS, ...(cfg?.settings || {}) };
+          const kws = cleanKeywords(cfg?.keywords);
+          const toks = tokens(body).slice(0, 1500);
+          const used = new Array(toks.length).fill(false);
+          const hits = [];
+          const cands = [];
+          for (const k of kws) {
+            const kt = tokens(k.text), kn = kt.flatMap((t) => t.norm), thr = Math.max(1, Math.min(100, num(k.match, s.defaultMatch))) / 100;
+            for (let i = 0; i < toks.length; i++) {
+              let joined = [];
+              for (let w = 1; w <= kt.length + 1 && i + w <= toks.length; w++) {
+                joined = joined.concat(toks[i + w - 1].norm);
+                if (k.strictStart !== false && kt.length === 1 && joined[0] !== kn[0]) break;
+                const sim = lcs(joined, kn) / Math.max(joined.length, kn.length);
+                if (sim >= thr) cands.push({ k, i, w, sim, raw: toks.slice(i, i + w).reduce((n, t) => n + t.raw, 0) });
+              }
+            }
+          }
+          /* best matches first, no two matches may share a word */
+          cands.sort((a, b) => b.sim - a.sim || a.w - b.w || a.i - b.i);
+          for (const c of cands) {
+            let free = true;
+            for (let j = c.i; j < c.i + c.w; j++) if (used[j]) { free = false; break; }
+            if (!free) continue;
+            for (let j = c.i; j < c.i + c.w; j++) used[j] = true;
+            let pts = c.k.mode === 'perChar' ? num(c.k.points) * c.raw : num(c.k.points);
+            if (num(c.k.cap) > 0) pts = Math.sign(pts) * Math.min(Math.abs(pts), num(c.k.cap));
+            hits.push({ id: c.k.id, text: c.k.text, points: Math.round(pts), fx: c.k.fx !== false, at: c.i, w: c.w, neg: num(c.k.points) < 0 });
+          }
+          /* universal per-character points (penalty words earn nothing for their own letters) */
+          let chars = 0;
+          const penalised = new Set();
+          for (const h of hits) if (h.neg) for (let j = h.at; j < h.at + h.w; j++) penalised.add(j);
+          const body0 = String(body);
+          if (!penalised.size) {
+            chars = Array.from(s.countSpaces ? body0 : body0.replace(/\s+/gu, '')).length;
+          } else {
+            /* count letters outside penalised words, plus the symbols between words */
+            let wi = 0, n = 0;
+            for (const m of body0.toLowerCase().matchAll(/([\p{L}\p{N}\p{M}]+)|(\S)|(\s)/gu)) {
+              if (m[1]) { if (!penalised.has(wi)) n += Array.from(m[1]).length; wi++; }
+              else if (m[2]) n += 1;
+              else if (s.countSpaces) n += 1;
+            }
+            chars = n;
+          }
+          const charPts = chars * num(s.charPoints, 5);
+          const kwPts = hits.reduce((n, h) => n + h.points, 0);
+          return { total: charPts + kwPts, chars, charPts, kwPts, hits, special: hits.filter((h) => h.fx) };
+        }
+        return { score, DEFAULTS, STARTER, tokens };
+      })();
+      const LS_CFG = 'suto.game.cfg', LS_Q = (u) => 'suto.game.queue.' + u, LS_S = (u) => 'suto.game.scores.' + u;
+      const base = () => `${S.rtdbRoot}/game`;
+      const scoreKey = (c, u) => `${base()}/scores/c${c}/u${u}`;
+      const num = (v) => (Number.isFinite(+v) ? +v : 0);
+      const asList = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
+      const fmt = (n) => (Math.abs(n) >= 100000 ? Math.round(n / 1000) + 'k' : Math.round(n).toLocaleString('en-US')).replace('-', '−');
+
+      let cfg = store.get(LS_CFG) || null;             // null: nothing saved in the database yet -> starter list
+      let uid = 0, queue = [], flushing = false, connected = false, attachTimer = 0, retryTimer = 0;
+      let cfgRef = null, cfgFn = null, conRef = null, conFn = null, scRef = null, scFn = null, scChat = null;
+      let srv = { m: 0, t: 0, ids: [] }, shown = { m: 0, t: 0 }, primed = false;
+      const seenFx = new Set(), tweens = {};
+
+      const config = () => (cfg && typeof cfg === 'object' && cfg.settings
+        ? cfg : { settings: E.DEFAULTS, keywords: Object.fromEntries(E.STARTER.map((k, i) => ['s' + i, k])) });
+      const saveQueue = () => uid && store.set(LS_Q(uid), queue);
+      const pending = () => queue.reduce((n, q) => n + (q.chatId === scChat && !srv.ids.includes(q.id) ? q.d : 0), 0);
+
+      /* ---------- the top bar chip ---------- */
+      function setNum(side, el, to, animate) {
+        cancelAnimationFrame(tweens[side]);
+        const from = shown[side];
+        shown[side] = to;
+        if (!animate || still.matches || from === to) { el.textContent = fmt(to); return; }
+        const t0 = performance.now() + 420, span = Math.min(1100, 420 + Math.abs(to - from) * 3);
+        const step = (now) => {
+          const p = Math.min(1, Math.max(0, (now - t0) / span));
+          el.textContent = fmt(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+          if (p < 1) tweens[side] = requestAnimationFrame(step);
+        };
+        tweens[side] = requestAnimationFrame(step);
+      }
+      function paint(anim = {}) {
+        const chip = $('score');
+        chip.hidden = !scChat;
+        if (!scChat) return;
+        const m = srv.m + pending(), t = srv.t;
+        setNum('m', $('scoreMeN'), m, anim.me);
+        setNum('t', $('scoreThemN'), t, anim.them);
+        $('scoreMe').classList.toggle('lead', m > t);
+        $('scoreThem').classList.toggle('lead', t > m);
+        const pos = Math.max(m, 0) + Math.max(t, 0);
+        const share = pos ? Math.min(.92, Math.max(.08, Math.max(m, 0) / pos)) : .5;
+        $('scoreSplit').style.transform = `scaleX(${share})`;
+        const name = chat()?.other.name || 'Partner';
+        chip.setAttribute('aria-label', `You ${m} points, ${name} ${t} points`);
+        chip.title = `You ${m.toLocaleString('en-US')} · ${name} ${t.toLocaleString('en-US')}`;
+      }
+
+      /* ---------- coin burst (special words only) ---------- */
+      function burst(side, fx) {
+        const chip = $('score');
+        if (chip.hidden || !fx) return;
+        const neg = fx.d < 0, me = side === 'me';
+        const to = $(me ? 'scoreMe' : 'scoreThem');
+        const label = h('span', { className: 'plus ' + side + (neg ? ' neg' : '') },
+          (neg ? '−' : '+') + Math.abs(fx.d).toLocaleString('en-US'), h('i', { textContent: fx.k || '' }));
+        chip.append(label);
+        setTimeout(() => label.remove(), 2100);
+        if (still.matches) return;
+        play(label, [{ opacity: 0, translate: '0 -6px', scale: .8 }, { opacity: 1, translate: '0 0', scale: 1, offset: .15 },
+          { opacity: 1, translate: '0 0', offset: .75 }, { opacity: 0, translate: '0 6px' }], { duration: 2000, easing: 'ease-out' });
+        play(to, neg
+          ? [{ translate: '0' }, { translate: '-3px' }, { translate: '3px' }, { translate: '-2px' }, { translate: '0' }]
+          : [{ scale: 1 }, { scale: 1.18 }, { scale: 1 }], { duration: neg ? 360 : 460, delay: neg ? 0 : 420 });
+        if (!neg) navigator.vibrate?.(me ? 14 : 8);
+        const r = to.getBoundingClientRect(), tx = r.left + r.width / 2 - 8, ty = r.top + r.height / 2 - 8;
+        let ox, oy;
+        if (me) { const s = $('sendBtn').getBoundingClientRect(); ox = s.left + s.width / 2 - 8; oy = s.top + s.height / 2 - 8; }
+        else { ox = innerWidth * .14; oy = innerHeight * .6; }
+        const n = neg ? 4 : Math.min(11, 5 + Math.floor(Math.abs(fx.d) / 30));
+        for (let i = 0; i < n; i++) {
+          const c = h('i', { className: 'coin-fly ' + side });
+          document.body.append(c);
+          const jx = (Math.random() - .5) * 90, jy = (Math.random() - .5) * 40;
+          const frames = neg
+            ? [{ transform: `translate(${tx}px,${ty}px) scale(.9)`, opacity: 1 },
+               { transform: `translate(${tx + jx}px,${ty + 80 + Math.abs(jy)}px) scale(.5) rotate(40deg)`, opacity: 0 }]
+            : [{ transform: `translate(${ox}px,${oy}px) scale(.4)`, opacity: 0 },
+               { transform: `translate(${ox + jx}px,${oy - 50 + jy}px) scale(1)`, opacity: 1, offset: .25 },
+               { transform: `translate(${tx}px,${ty}px) scale(.55)`, opacity: .95 }];
+          const a = c.animate(frames, { duration: neg ? 650 : 760 + Math.random() * 160, delay: i * (neg ? 40 : 55), easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'both' });
+          a.onfinish = () => c.remove();
+          a.oncancel = () => c.remove();
+        }
+      }
+
+      /* ---------- score + config subscriptions ---------- */
+      function detachScores() {
+        if (scRef && scFn) { try { scRef.off('value', scFn); } catch { } }
+        scRef = scFn = null;
+      }
+      function attachScores() {
+        if (!scChat || !S.me || scRef) return;
+        const db = ensureRtdb();
+        if (!db) return;
+        const chatId = scChat, peer = chat()?.other.id, me = S.me.id;
+        scRef = db.ref(`${base()}/scores/c${chatId}`);
+        scFn = (snap) => {
+          if (scChat !== chatId || S.me?.id !== me) return;
+          const v = snap.val() || {}, mine = v['u' + me] || {}, theirs = v['u' + peer] || {};
+          srv = { m: num(mine.pts), t: num(theirs.pts), ids: asList(mine.ids) };
+          const anim = {};
+          for (const [side, d] of [['me', mine], ['them', theirs]]) {
+            const fx = d.fx;
+            if (!fx || !fx.id || seenFx.has(fx.id)) continue;
+            seenFx.add(fx.id);
+            if (primed) { anim[side] = true; burst(side, fx); }
+          }
+          primed = true;
+          const all = store.get(LS_S(me)) || {};
+          all['c' + chatId] = { m: srv.m, t: srv.t };
+          store.set(LS_S(me), all);
+          paint(anim);
+        };
+        scRef.on('value', scFn, () => { });
+      }
+      function attach() {
+        clearTimeout(attachTimer);
+        if (!uid) return;
+        const db = ensureRtdb();
+        if (!db) { attachTimer = setTimeout(attach, 4000); return; } // Firebase script not loaded yet / offline
+        if (!cfgRef) {
+          cfgRef = db.ref(`${base()}/config`);
+          cfgFn = (snap) => { cfg = snap.val() || null; store.set(LS_CFG, cfg || 0); };
+          cfgRef.on('value', cfgFn, () => { });
+          conRef = db.ref('.info/connected');
+          conFn = (snap) => { connected = !!snap.val(); if (connected) flushQueue(); };
+          conRef.on('value', conFn, () => { });
+        }
+        attachScores();
+        flushQueue();
+      }
+      function detach() {
+        clearTimeout(attachTimer); clearTimeout(retryTimer);
+        detachScores();
+        if (cfgRef && cfgFn) { try { cfgRef.off('value', cfgFn); } catch { } }
+        if (conRef && conFn) { try { conRef.off('value', conFn); } catch { } }
+        cfgRef = cfgFn = conRef = conFn = null;
+      }
+
+      /* ---------- sending points: queue first, then a de-duplicated transaction ---------- */
+      function apply(it) {
+        return (cur) => {
+          cur = cur && typeof cur === 'object' ? cur : {};
+          const ids = asList(cur.ids);
+          if (ids.includes(it.id)) return;                 // already counted (a retry): leave as is
+          ids.push(it.id);
+          while (ids.length > 80) ids.shift();
+          const out = { pts: num(cur.pts) + it.d, ids };
+          if (it.fx) out.fx = { id: it.id, d: it.fx.d, k: it.fx.k };
+          else if (cur.fx) out.fx = cur.fx;
+          return out;
+        };
+      }
+      async function flushQueue() {
+        if (flushing || !uid || !queue.length) return;
+        const db = ensureRtdb();
+        if (!db) { clearTimeout(attachTimer); attachTimer = setTimeout(attach, 4000); return; }
+        const who = uid;
+        flushing = true; clearTimeout(retryTimer);
+        try {
+          while (queue.length && uid === who) {
+            const it = queue[0];
+            await Promise.race([
+              db.ref(scoreKey(it.chatId, who)).transaction(apply(it), undefined, false),
+              new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 25000)),
+            ]);
+            if (uid !== who) break;
+            queue.shift(); saveQueue(); paint();
+          }
+        } catch { retryTimer = setTimeout(flushQueue, 5000); }   // offline or busy: points stay saved in the queue
+        finally { flushing = false; }
+      }
+
+      return {
+        start(user) { this.stop(false); uid = user.id; queue = asList(store.get(LS_Q(uid))); attach(); },
+        restart() { if (!uid) return; detach(); attach(); },
+        stop(erase) {
+          detach();
+          if (erase && uid) { store.del(LS_Q(uid)); store.del(LS_S(uid)); }
+          uid = 0; queue = []; scChat = null; srv = { m: 0, t: 0, ids: [] }; shown = { m: 0, t: 0 }; primed = false;
+          $('score').hidden = true;
+        },
+        kick() { flushQueue(); attach(); },
+        /* called whenever the header is drawn: follows the open conversation */
+        sync() {
+          const c = S.me ? chat() : null, want = c ? c.id : null;
+          if (want !== scChat) {
+            detachScores();
+            scChat = want; primed = false;
+            const cached = (uid && (store.get(LS_S(uid)) || {})['c' + want]) || { m: 0, t: 0 };
+            srv = { m: num(cached.m), t: num(cached.t), ids: [] };
+            shown = { m: srv.m + pending(), t: srv.t };
+            $('scoreMeN').textContent = fmt(shown.m); $('scoreThemN').textContent = fmt(shown.t);
+            attachScores();
+          }
+          paint();
+        },
+        /* called once a message has really been sent */
+        award(item) {
+          try {
+            if (!uid || !item || !item.body || !item.clientId || queue.some((q) => q.id === item.clientId)) return;
+            const r = E.score(item.body, config());
+            if (!r.total) return;
+            const sp = r.special, d = sp.reduce((n, x) => n + x.points, 0);
+            const fx = sp.length && d ? { d, k: [...new Set(sp.map((x) => x.text))].join(', ').slice(0, 40) } : null;
+            queue.push({ id: item.clientId, chatId: item.chatId, d: r.total, fx });
+            saveQueue();
+            if (fx) seenFx.add(item.clientId);               // we play our own effect right now
+            if (scChat === item.chatId) { paint({ me: !!fx }); if (fx) burst('me', fx); }
+            flushQueue();
+          } catch { }
+        },
+      };
+    })();
+
     const born = new Map();      // message key -> when it first appeared (for the weave-in)
     let known = new Set(), oldest = Infinity, primed = false, introduce = false;
     const WEAVE = 800;
@@ -3605,6 +4110,7 @@
 
     function renderHeader() {
       const c = chat();
+      Game.sync();
       $('roomBar').hidden = !c;
       $('composer').hidden = !c;
       if (!c) return;
@@ -3839,6 +4345,7 @@
             }
             const { message } = await api(`/chats/${item.chatId}/messages`,
               { method: 'POST', body: { body: item.body, clientId: item.clientId, replyTo: item.reply?.id, media: item.mediaPayload } });
+            Game.award(item);
             upsert(message);
             if (S.active === message.chatId) keepPlace(renderLog);
           } catch (err) {
@@ -4160,6 +4667,7 @@
       resetTurnstile();
       S.me = user;
       S.outbox = store.get('suto.outbox.' + user.id) || [];
+      Game.start(user);
       store.set('suto.me', user);
       $('meLine').textContent = '@' + user.username;
       $('authForm').reset();
@@ -4181,6 +4689,7 @@
     function signedOut(erase) {
       const prevUserId = S.me?.id;
       stopRtdbPresence(prevUserId);
+      Game.stop(erase === true);
       S.es?.close(); clearTimeout(retryTimer);
       if (erase === true && S.me) store.del('suto.outbox.' + S.me.id);
       store.del('suto.me');
@@ -4450,6 +4959,7 @@
     });
     addEventListener('online', () => {
       if (!S.me) return;
+      Game.kick();
       connect();
       if (!document.hidden) markActive('net-online');
     });
@@ -4473,7 +4983,7 @@
         S.mediaEnabled = Boolean(c.media);
         if (c.maxImageBytes) S.maxImageBytes = c.maxImageBytes;
         if (c.maxVideoBytes) S.maxVideoBytes = c.maxVideoBytes;
-        if (S.me) startRtdbPresence();
+        if (S.me) { startRtdbPresence(); Game.restart(); }
         if (app.dataset.view === 'auth') ensureTurnstile();
       }).catch(() => { });
       try { const { user } = await api('/me'); await signedIn(user); }
