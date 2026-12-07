@@ -1451,18 +1451,23 @@
     #input {
       flex: 1;
       min-width: 0;
+      box-sizing: border-box;
       resize: none;
       border: 1px solid var(--line);
-      border-radius: 20px 4px 20px 20px;
+      border-radius: 999px;
       background: var(--plum);
-      padding: 10px 15px;
-      line-height: 1.4;
+      padding: 11px 16px;
+      line-height: 22px;
       height: 46px;
       max-height: min(140px, calc(var(--app-h) * .3));
       overflow-y: hidden;
       overscroll-behavior: contain;
       touch-action: pan-y;
       outline: 0
+    }
+
+    #input.multiline {
+      border-radius: 14px
     }
 
     #input:focus {
@@ -2112,7 +2117,7 @@
     }
 
     #input {
-      transition: border-color .2s
+      transition: border-color .2s, border-radius .15s
     }
 
     .person .strand {
@@ -2296,6 +2301,7 @@
       width: 14px;
       height: 14px;
       flex: none;
+      overflow: visible;
       color: var(--c)
     }
 
@@ -2519,12 +2525,12 @@
             <path d="M15 5l-7 7 7 7" />
           </svg>
         </button>
-        <div class="who"><strong id="peerName"></strong><span id="peerState"></span></div>
+        <div class="who"><strong id="peerName"></strong><span id="peerUser"></span><span id="peerState"></span></div>
         <div class="score" id="score" hidden role="group" aria-label="Points">
           <div class="duel">
-            <span class="side me" id="scoreMe"><svg class="coin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg><b id="scoreMeN">0</b></span>
+            <span class="side me" id="scoreMe"><svg class="coin" viewBox="-1 -1 18 18" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg><b id="scoreMeN">0</b></span>
             <span class="vs" aria-hidden="true"></span>
-            <span class="side them" id="scoreThem"><b id="scoreThemN">0</b><svg class="coin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg></span>
+            <span class="side them" id="scoreThem"><b id="scoreThemN">0</b><svg class="coin" viewBox="-1 -1 18 18" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><circle cx="8" cy="8" r="3.8" /></svg></span>
           </div>
           <i class="split" aria-hidden="true"><b id="scoreSplit"></b></i>
         </div>
@@ -4174,13 +4180,15 @@
       $('composer').hidden = !c;
       if (!c) return;
       $('peerName').textContent = c.other.name;
+      $('peerUser').textContent = '@' + c.other.username;
       const seen = c.other.lastSeen ? formatLastSeen(c.other.lastSeen) : '';
       const state = c.blocked
         ? 'Blocked'
         : c.other.online
           ? 'Online now'
-          : `@${c.other.username}${seen ? ' · Last seen ' + seen : ''}`;
-      if ($('peerState').textContent !== state) { $('peerState').textContent = state; pulse($('peerState'), 'swap'); }
+          : (seen ? 'Last seen ' + seen : '');
+      $('peerState').hidden = !state;
+      if ($('peerState').textContent !== state) { $('peerState').textContent = state; if (state) pulse($('peerState'), 'swap'); }
       $('blockBtn').textContent = c.blocked ? 'Unblock' : 'Block';
       input.disabled = c.blocked;
       $('attachBtn').disabled = c.blocked;
@@ -4442,7 +4450,9 @@
     function resizeInput() {
       input.style.height = 'auto';
       const wanted = input.scrollHeight + 2;
-      input.style.height = Math.max(46, wanted) + 'px';
+      const h = Math.max(46, wanted);
+      input.style.height = h + 'px';
+      input.classList.toggle('multiline', h > 48);
       input.style.overflowY = wanted > input.offsetHeight + 1 ? 'auto' : 'hidden';
       $('sendBtn').disabled = !input.value.trim() && !S.pendingMedia;
     }
