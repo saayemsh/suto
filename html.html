@@ -2428,6 +2428,17 @@
       }
     }
 
+    .score.unsynced::after {
+      content: "";
+      position: absolute;
+      top: -2px;
+      right: 2px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #f0b35e
+    }
+
   </style>
 </head>
 
@@ -2980,6 +2991,7 @@
 
       const config = () => (cfg && typeof cfg === 'object' && cfg.settings
         ? cfg : { settings: E.DEFAULTS, keywords: Object.fromEntries(E.STARTER.map((k, i) => ['s' + i, k])) });
+      const setSync = (why) => { $('score').classList.toggle('unsynced', !!why); if (why) $('score').dataset.why = why; else delete $('score').dataset.why; paint(); };
       const saveQueue = () => uid && store.set(LS_Q(uid), queue);
       const pending = () => queue.reduce((n, q) => n + (q.chatId === scChat && !srv.ids.includes(q.id) ? q.d : 0), 0);
 
@@ -3011,7 +3023,7 @@
         $('scoreSplit').style.transform = `scaleX(${share})`;
         const name = chat()?.other.name || 'Partner';
         chip.setAttribute('aria-label', `You ${m} points, ${name} ${t} points`);
-        chip.title = `You ${m.toLocaleString('en-US')} · ${name} ${t.toLocaleString('en-US')}`;
+        chip.title = `You ${m.toLocaleString('en-US')} · ${name} ${t.toLocaleString('en-US')}` + (queue.length ? ` · ${queue.length} not synced yet${chip.dataset.why ? ' (' + chip.dataset.why + ')' : ''}` : '');
       }
 
       /* ---------- coin burst (special words only) ---------- */
@@ -3080,7 +3092,7 @@
           store.set(LS_S(me), all);
           paint(anim);
         };
-        scRef.on('value', scFn, () => { });
+        scRef.on('value', scFn, (e) => console.warn('[points] cannot read scores:', e && e.message));
       }
       function attach() {
         clearTimeout(attachTimer);
@@ -3090,7 +3102,7 @@
         if (!cfgRef) {
           cfgRef = db.ref(`${base()}/config`);
           cfgFn = (snap) => { cfg = snap.val() || null; store.set(LS_CFG, cfg || 0); };
-          cfgRef.on('value', cfgFn, () => { });
+          cfgRef.on('value', cfgFn, (e) => console.warn('[points] cannot read config:', e && e.message));
           conRef = db.ref('.info/connected');
           conFn = (snap) => { connected = !!snap.val(); if (connected) flushQueue(); };
           conRef.on('value', conFn, () => { });
@@ -3129,14 +3141,21 @@
         try {
           while (queue.length && uid === who) {
             const it = queue[0];
-            await Promise.race([
-              db.ref(scoreKey(it.chatId, who)).transaction(apply(it), undefined, false),
+            const res = await Promise.race([
+              db.ref(scoreKey(it.chatId, who)).transaction(apply(it)),
               new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 25000)),
             ]);
             if (uid !== who) break;
-            queue.shift(); saveQueue(); paint();
+            /* only forget the points once the database really holds them */
+            const now = res && res.snapshot ? res.snapshot.val() : null;
+            if (!(res && res.committed) && !asList(now && now.ids).includes(it.id)) throw new Error('not applied');
+            queue.shift(); saveQueue(); setSync('');
           }
-        } catch { retryTimer = setTimeout(flushQueue, 5000); }   // offline or busy: points stay saved in the queue
+        } catch (err) {                                              // offline, denied or busy: points stay saved in the queue
+          console.warn('[points] could not sync yet:', err && (err.code || err.message || err));
+          setSync(err && (err.code || err.message) || 'error');
+          retryTimer = setTimeout(flushQueue, 5000);
+        }
         finally { flushing = false; }
       }
 
