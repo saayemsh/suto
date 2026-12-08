@@ -1324,7 +1324,7 @@ async def register(request: Request):
     if not ALLOW_SIGNUP:
         raise HttpError(403, "New accounts are closed on this server.")
     ip = client_ip(request)
-    limit("reg:" + ip, 5, 3600)
+    limit("reg:" + ip, 30, 1800)
     body = await read_json(request)
     await verify_turnstile_request(request, body)
     username = text(body, "username").strip().lower()
